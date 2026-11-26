@@ -7,9 +7,9 @@
 这台电脑，列出视频并直接播放。支持 HTTP Range，所以进度条可以拖动。
 
 用法：
-    python video_server.py                    # 默认目录 C:\\Users\\Administrator\\Videos，端口 8899
-    python video_server.py D:\\电影             # 指定视频目录
-    python video_server.py D:\\电影 9000        # 指定目录和端口
+    python Z:\\video_server.py                  # 默认目录 D:\\迅雷下载，端口 9999
+    python Z:\\video_server.py E:\\电影          # 指定视频目录
+    python Z:\\video_server.py E:\\电影 9000     # 指定目录和端口
 
 提供三个接口：
     GET /api/ping              -> pong（供 App 自动发现服务器）
@@ -33,11 +33,26 @@ VIDEO_EXT = {
     ".wmv", ".m4v", ".3gp", ".ts", ".rmvb", ".mpg", ".mpeg",
 }
 
-DEFAULT_DIR = r"C:\Users\Administrator\Videos"
-DEFAULT_PORT = 8899
+DEFAULT_DIR = r"D:\迅雷下载"
+DEFAULT_PORT = 9999
 
 ROOT = DEFAULT_DIR
 PORT = DEFAULT_PORT
+# 4K/H.265 等平板硬解不了的视频，可预先转码成 1080p 放到这个目录；
+# 目录名以 "." 开头，不会被 /api/list 扫出来。文件相对路径与原视频一致。
+CACHE_DIR_NAME = ".transcoded_1080p"
+
+
+def cached_video(rel):
+    """若该视频存在转码缓存，返回缓存文件路径，否则 None。"""
+    if not rel:
+        return None
+    rel_path = rel.replace("/", os.sep).replace("\\", os.sep)
+    full = os.path.realpath(os.path.join(ROOT, CACHE_DIR_NAME, rel_path))
+    root_real = os.path.realpath(ROOT)
+    if not (full.startswith(root_real + os.sep)):
+        return None
+    return full if os.path.isfile(full) else None
 
 
 def local_ip():
@@ -142,6 +157,10 @@ class Handler(BaseHTTPRequestHandler):
         if not full:
             self._send(404, "video not found")
             return
+        cache = cached_video(rel)
+        if cache:
+            print("serve transcoded: %s" % rel, flush=True)
+            full = cache
         size = os.path.getsize(full)
         ctype = mimetypes.guess_type(full)[0] or "video/mp4"
         base_headers = [
