@@ -1,0 +1,190 @@
+package com.wb.videoplayer;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+
+/**
+ * 播放进度记录（「最近播放」）。
+ *
+ * 用服务器上的**相对路径**当主键，不用 URL：服务器换了 IP、端口变了，
+ * 只要文件还在同一个相对位置，记录就能对上。
+ *
+ * 存 SharedPreferences 的 JSON 数组，最多 MAX 条，按最后观看时间倒序。
+ */
+final class PlayHistory {
+
+    private static final String SP = "history";
+    private static final String KEY = "recent";
+    private static final int MAX = 30;
+
+    /** 看到最后 30 秒就算看完，下次点它从头播。 */
+    private static final long DONE_TAIL_MS = 30_000L;
+    /** 不到 5 秒不记进度（点开就退，不值得留一条）。 */
+    private static final long MIN_KEEP_MS = 5_000L;
+
+    static class Item {
+        String path = "";
+        String name = "";
+        long pos = 0;
+        long dur = 0;
+        long ts = 0;
+        boolean done = false;
+
+        /** 0~1 的观看比例，用于画进度条。 */
+        float ratio() {
+            if (dur <= 0) return 0f;
+            float r = (float) pos / dur;
+            return r < 0f ? 0f : (r > 1f ? 1f : r);
+        }
+    }
+
+    private PlayHistory() {
+    }
+
+    private static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences(SP, Context.MODE_PRIVATE);
+    }
+
+    static ArrayList<Item> load(Context c) {
+        ArrayList<Item> out = new ArrayList<Item>();
+        String raw = sp(c).getString(KEY, "");
+        if (raw == null || raw.length() == 0) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                Item it = new Item();
+                it.path = o.optString("path", "");
+                it.name = o.optString("name", "");
+                it.pos = o.optLong("pos", 0);
+                it.dur = o.optLong("dur", 0);
+                it.ts = o.optLong("ts", 0);
+                it.done = o.optBoolean("done", false);
+                if (it.path.length() > 0) out.add(it);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private static void persist(Context c, ArrayList<Item> list) {
+        JSONArray arr = new JSONArray();
+        int n = 0;
+        for (Item it : list) {
+            if (n++ >= MAX) break;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("path", it.path);
+                o.put("name", it.name);
+                o.put("pos", it.pos);
+                o.put("dur", it.dur);
+                o.put("ts", it.ts);
+                o.put("done", it.done);
+                arr.put(o);
+            } catch (Throwable ignored) {
+            }
+        }
+        sp(c).edit().putString(KEY, arr.toString()).apply();
+    }
+
+    static Item find(Context c, String path) {
+        if (path == null || path.length() == 0) return null;
+        for (Item it : load(c)) {
+            if (path.equals(it.path)) return it;
+        }
+        return null;
+    }
+
+    /**
+     * 记录一次进度。位置不会倒退：暂停时又存一次旧的 pos 不会把进度改回去。
+     * 播到结尾附近按「看完」处理，pos 归零，下次从头播。
+     */
+    static void record(Context c, String path, String name, long pos, long dur) {
+        if (path == null || path.length() == 0) return;
+        ArrayList<Item> list = load(c);
+        Item it = null;
+        for (int i = 0; i < list.size(); i++) {
+            if (path.equals(list.get(i).path)) {
+                it = list.remove(i);
+                break;
+            }
+        }
+        boolean tail = dur > 0 && pos >= dur - DONE_TAIL_MS;
+        if (it == null) {
+            if (pos < MIN_KEEP_MS && !tail) return;   // 刚点开就走，不记
+            it = new Item();
+            it.path = path;
+        }
+        if (name != null && name.length() > 0) it.name = name;
+        if (dur > 0) it.dur = dur;
+        if (tail) {
+            it.pos = 0;
+            it.done = true;
+        } else if (pos >= MIN_KEEP_MS) {
+            // 只在往前推进时更新，避免暂停后补存的旧值把进度拉回去
+            if (pos > it.pos || it.done) {
+                it.pos = pos;
+                it.done = false;
+            }
+        }
+        it.ts = System.currentTimeMillis();
+        list.add(0, it);   // 最近的排最前
+        persist(c, list);
+    }
+
+    /** 播完了：标记为已看完，位置清零。 */
+    static void markDone(Context c, String path, String name) {
+        if (path == null || path.length() == 0) return;
+        ArrayList<Item> list = load(c);
+        Item it = null;
+        for (int i = 0; i < list.size(); i++) {
+            if (path.equals(list.get(i).path)) {
+                it = list.remove(i);
+                break;
+            }
+        }
+        if (it == null) {
+            it = new Item();
+            it.path = path;
+        }
+        if (name != null && name.length() > 0) it.name = name;
+        it.pos = 0;
+        it.done = true;
+        it.ts = System.currentTimeMillis();
+        list.add(0, it);
+        persist(c, list);
+    }
+
+    static void remove(Context c, String path) {
+        ArrayList<Item> list = load(c);
+        for (int i = 0; i < list.size(); i++) {
+            if (path != null && path.equals(list.get(i).path)) {
+                list.remove(i);
+                break;
+            }
+        }
+        persist(c, list);
+    }
+
+    static void clear(Context c) {
+        sp(c).edit().remove(KEY).apply();
+    }
+
+    /** 12:34 / 1:02:03 这类时长。 */
+    static String fmt(long ms) {
+        if (ms < 0) ms = 0;
+        long s = ms / 1000;
+        long h = s / 3600;
+        long m = (s % 3600) / 60;
+        long sec = s % 60;
+        if (h > 0) {
+            return String.format("%d:%02d:%02d", h, m, sec);
+        }
+        return String.format("%d:%02d", m, sec);
+    }
+}

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 深色圆角底 -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M20,4 L88,4 A16,16 0 0 1 104,20 L104,88 A16,16 0 0 1 88,104 L20,104 A16,16 0 0 1 4,88 L4,20 A16,16 0 0 1 20,4 Z" />
+
+    <!-- 天线 -->
+    <path
+        android:pathData="M39,34 L31,23 M69,34 L77,23"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
+
+    <!-- 电视机身 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M26,34 L82,34 A6,6 0 0 1 88,40 L88,73 A6,6 0 0 1 82,79 L26,79 A6,6 0 0 1 20,73 L20,40 A6,6 0 0 1 26,34 Z" />
+
+    <!-- 屏幕 -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M27,39 L81,39 A2,2 0 0 1 83,41 L83,71 A2,2 0 0 1 81,73 L27,73 A2,2 0 0 1 25,71 L25,41 A2,2 0 0 1 27,39 Z" />
+
+    <!-- 播放键 -->
+    <path
+        android:fillColor="#FB923C"
+        android:pathData="M46,45 L46,67 L66,56 Z" />
+
+    <!-- 底座 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M47,79 L61,79 L64,85 L44,85 Z" />
+</vector>
