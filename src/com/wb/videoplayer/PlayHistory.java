@@ -122,6 +122,10 @@ final class PlayHistory {
             it = new Item();
             it.path = path;
         }
+        // 进度没前进、状态也没变（暂停/缓冲/续播回退区间都会命中）→ 不写盘。
+        // 注意 tail（看到结尾）和 done→未看完 的状态变化必须照常落盘，不能跳过。
+        if (!tail && !it.done && pos <= it.pos) return;
+
         if (name != null && name.length() > 0) it.name = name;
         if (dur > 0) it.dur = dur;
         if (tail) {

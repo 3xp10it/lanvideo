@@ -55,11 +55,11 @@ public class PlayerActivity extends Activity {
     private boolean manualFinish = false;   // 用户按返回键，不再连播
     private MediaSession mediaSession;      // 让动画管家能暂停播放
 
-    /** 每 5 秒把播放位置写进「最近播放」，防止直接杀进程丢进度。 */
+    /** 每 10 秒把播放位置写进「最近播放」，防止直接杀进程丢进度。 */
     private final Runnable saveTick = new Runnable() {
         public void run() {
             saveProgress();
-            handler.postDelayed(this, 5000);
+            handler.postDelayed(this, 10000);
         }
     };
 
@@ -240,7 +240,7 @@ public class PlayerActivity extends Activity {
                 }
                 video.start();
                 handler.removeCallbacks(saveTick);
-                handler.postDelayed(saveTick, 5000);
+                handler.postDelayed(saveTick, 10000);
                 showControls();   // 首次进入显示控制条+返回箭头，5秒后箭头隐藏
                 log("prepared idx=" + index + " name=" + safeName(index)
                         + " dur=" + mp.getDuration()
