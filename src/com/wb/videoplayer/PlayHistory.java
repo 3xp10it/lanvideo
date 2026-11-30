@@ -89,7 +89,9 @@ final class PlayHistory {
             } catch (Throwable ignored) {
             }
         }
-        sp(c).edit().putString(KEY, arr.toString()).apply();
+        // 同步落盘：动画管家会 killBackgroundProcesses 强杀进程，apply() 是异步的，
+        // 进程被杀时这次写入可能还没刷到磁盘，最后一次播放进度就丢了。
+        sp(c).edit().putString(KEY, arr.toString()).commit();
     }
 
     static Item find(Context c, String path) {
