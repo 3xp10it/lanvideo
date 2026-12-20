@@ -52,14 +52,26 @@ public class PlayerActivity extends Activity {
     private long startMs = 0;     // 从「最近播放」进来时的续播位置
     /** 续播时往回倒的时长：直接跳到上次那一帧，记不清前情。 */
     private static final long REWIND_MS = 20_000L;
+    /** 位置比上次看到的小这么多，就认为是用户手动把进度条往回拖了（而不是缓冲抖动）。 */
+    private static final long SEEK_BACK_TOLERANCE_MS = 2_000L;
     private boolean manualFinish = false;   // 用户按返回键，不再连播
     private MediaSession mediaSession;      // 让动画管家能暂停播放
+    /** 上一次观察到的播放位置（毫秒）；-1 表示还没开始/刚切集。 */
+    private long lastSeenPos = -1;
 
     /** 每 10 秒把播放位置写进「最近播放」，防止直接杀进程丢进度。 */
     private final Runnable saveTick = new Runnable() {
         public void run() {
             saveProgress();
             handler.postDelayed(this, 10000);
+        }
+    };
+
+    /** 每秒盯一下播放位置，只为了发现「用户把进度条往回拖了」并立刻记下来。 */
+    private final Runnable posWatch = new Runnable() {
+        public void run() {
+            watchPosition();
+            handler.postDelayed(this, 1000);
         }
     };
 
@@ -249,6 +261,11 @@ public class PlayerActivity extends Activity {
                     log("recent top " + opened + " pos=" + video.getCurrentPosition()
                             + " dur=" + mp.getDuration());
                 }
+                // 位置基线交给第一次 watchPosition 采样：seekTo 之后实际落点可能和
+                // 目标值差几秒（关键帧对齐），不能直接拿目标值当基线，否则会被误判成往回拖。
+                lastSeenPos = -1;
+                handler.removeCallbacks(posWatch);
+                handler.postDelayed(posWatch, 500);
                 handler.removeCallbacks(saveTick);
                 handler.postDelayed(saveTick, 10000);
                 showControls();   // 首次进入显示控制条+返回箭头，5秒后箭头隐藏
@@ -301,6 +318,7 @@ public class PlayerActivity extends Activity {
     private void playCurrent() {
         hint.setText("正在播放：" + safeName(index));
         hint.setVisibility(View.VISIBLE);
+        lastSeenPos = -1;   // 切集：等 onPrepared 重新给起点，避免拿上一集的位置误判
         video.setVideoURI(Uri.parse(urls[index]));
     }
 
@@ -317,10 +335,40 @@ public class PlayerActivity extends Activity {
             int dur = video.getDuration();
             int pos = video.getCurrentPosition();
             if (dur <= 0) return;      // 还没 prepared
-            PlayHistory.record(this, p, safeName(i), pos, dur);
-            log("save progress " + p + " " + pos + "/" + dur);
+            // 位置比上次看到的小很多 → 用户把进度条往回拖了，按当前位置覆盖记录
+            boolean back = lastSeenPos >= 0 && pos < lastSeenPos - SEEK_BACK_TOLERANCE_MS;
+            PlayHistory.record(this, p, safeName(i), pos, dur, back);
+            lastSeenPos = pos;
+            log("save progress " + p + " " + pos + "/" + dur + (back ? " (seek back)" : ""));
         } catch (Throwable t) {
             log("save progress fail " + t);
+        }
+    }
+
+    /**
+     * 每秒检查一次：如果当前位置比上一次看到的小了一大截，说明用户手动把进度条
+     * 往回拖了 —— 立刻按新位置覆盖「最近播放」里的进度。
+     * 正常往前走只更新内存里的 lastSeenPos，不写盘（写盘仍走每 10 秒的 saveTick）。
+     */
+    private void watchPosition() {
+        if (video == null) return;
+        try {
+            int dur = video.getDuration();
+            if (dur <= 0) return;
+            int pos = video.getCurrentPosition();
+            if (lastSeenPos < 0) {
+                lastSeenPos = pos;   // 第一次采样只建基线，不做「往回拖」判断
+                return;
+            }
+            if (pos < lastSeenPos - SEEK_BACK_TOLERANCE_MS) {
+                String p = pathAt(index);
+                if (p != null && p.length() > 0) {
+                    PlayHistory.record(this, p, safeName(index), pos, dur, true);
+                    log("seek back " + pos + " (was " + lastSeenPos + ") " + p);
+                }
+            }
+            lastSeenPos = pos;
+        } catch (Throwable ignored) {
         }
     }
 
@@ -439,6 +487,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(saveTick);
+        handler.removeCallbacks(posWatch);
         saveProgress();   // 必须在 stopPlayback 之前：停下之后位置会归零
         if (mediaSession != null) {
             mediaSession.setActive(false);

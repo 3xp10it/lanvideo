@@ -142,10 +142,18 @@ final class PlayHistory {
     }
 
     /**
-     * 记录一次进度。位置不会倒退：暂停时又存一次旧的 pos 不会把进度改回去。
+     * 记录一次进度。位置默认不会倒退：暂停时又存一次旧的 pos 不会把进度改回去。
      * 播到结尾附近按「看完」处理，pos 归零，下次从头播。
      */
     static void record(Context c, String path, String name, long pos, long dur) {
+        record(c, path, name, pos, dur, false);
+    }
+
+    /**
+     * forcePos=true：用户手动把进度条往回拖了，按当前位置覆盖记录（允许进度回退）。
+     * 用来区分「续播自动往回倒 20 秒 / 暂停重复保存」这类不该回退的情况。
+     */
+    static void record(Context c, String path, String name, long pos, long dur, boolean forcePos) {
         if (path == null || path.length() == 0) return;
         ArrayList<Item> list = load(c);
         Item it = null;
@@ -161,17 +169,19 @@ final class PlayHistory {
             it.path = path;
         }
         // 进度没前进、状态也没变（暂停/缓冲/续播回退区间都会命中）→ 不写盘。
-        // 注意 tail（看到结尾）和 done→未看完 的状态变化必须照常落盘，不能跳过。
-        if (!tail && !it.done && pos <= it.pos) return;
+        // 但用户手动拖回去（forcePos）必须写，不能跳过。
+        // 注意 tail（看到结尾）和 done→未看完 的状态变化也必须照常落盘。
+        if (!tail && !it.done && !forcePos && pos <= it.pos) return;
 
         if (name != null && name.length() > 0) it.name = name;
         if (dur > 0) it.dur = dur;
         if (tail) {
             it.pos = 0;
             it.done = true;
-        } else if (pos > it.pos || it.done) {
-            // 只在往前推进时更新，避免暂停后补存的旧值把进度拉回去
-            it.pos = pos;
+        } else if (forcePos || pos > it.pos || it.done) {
+            // 只在往前推进时更新，避免暂停后补存的旧值把进度拉回去；
+            // forcePos 例外：用户主动拖回去了，按新位置记
+            it.pos = Math.max(0L, pos);
             it.done = false;
         }
         it.ts = System.currentTimeMillis();
