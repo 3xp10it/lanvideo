@@ -239,6 +239,16 @@ public class PlayerActivity extends Activity {
                     startMs = 0;
                 }
                 video.start();
+                // 只要开始播就把它记成「最近播放」第一条（哪怕只看一两秒就按返回）。
+                // 旧逻辑要满 5 秒才记，且重看旧视频时进度没超过旧值会被跳过，
+                // 导致刚点开又退出的那个视频不会出现在「最近播放」里。
+                String opened = pathAt(index);
+                if (opened != null && opened.length() > 0) {
+                    PlayHistory.markOpened(PlayerActivity.this, opened, safeName(index),
+                            video.getCurrentPosition(), mp.getDuration());
+                    log("recent top " + opened + " pos=" + video.getCurrentPosition()
+                            + " dur=" + mp.getDuration());
+                }
                 handler.removeCallbacks(saveTick);
                 handler.postDelayed(saveTick, 10000);
                 showControls();   // 首次进入显示控制条+返回箭头，5秒后箭头隐藏

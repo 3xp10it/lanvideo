@@ -24,8 +24,6 @@ final class PlayHistory {
 
     /** 看到最后 30 秒就算看完，下次点它从头播。 */
     private static final long DONE_TAIL_MS = 30_000L;
-    /** 不到 5 秒不记进度（点开就退，不值得留一条）。 */
-    private static final long MIN_KEEP_MS = 5_000L;
 
     static class Item {
         String path = "";
@@ -103,6 +101,47 @@ final class PlayHistory {
     }
 
     /**
+     * 刚开始播放就调用：不管看了几秒，立刻把它记成「最近播放」第一条。
+     *
+     * 之前「点开看了一两秒就按返回」不记录（旧逻辑要求满 5 秒），
+     * 已经看过的视频从头重看时又因为「进度没前进」被跳过，
+     * 结果回到主页「最近播放」里还是更早的那一条。现在只要开始播就置顶。
+     *
+     * 进度本身只前进不后退：重看时如果新的位置比旧进度小，保留旧进度。
+     */
+    static void markOpened(Context c, String path, String name, long pos, long dur) {
+        if (path == null || path.length() == 0) return;
+        ArrayList<Item> list = load(c);
+        Item it = null;
+        for (int i = 0; i < list.size(); i++) {
+            if (path.equals(list.get(i).path)) {
+                it = list.remove(i);
+                break;
+            }
+        }
+        if (it == null) {
+            it = new Item();
+            it.path = path;
+        }
+        if (name != null && name.length() > 0) it.name = name;
+        if (dur > 0) it.dur = dur;
+        boolean tail = dur > 0 && pos >= dur - DONE_TAIL_MS;
+        if (tail) {
+            it.pos = 0;
+            it.done = true;
+        } else if (it.done) {
+            // 之前看完过，这次重新打开：按新位置重新记（从头播就是 0）
+            it.pos = Math.max(0L, pos);
+            it.done = false;
+        } else if (pos > it.pos) {
+            it.pos = pos;
+        }
+        it.ts = System.currentTimeMillis();
+        list.add(0, it);
+        persist(c, list);
+    }
+
+    /**
      * 记录一次进度。位置不会倒退：暂停时又存一次旧的 pos 不会把进度改回去。
      * 播到结尾附近按「看完」处理，pos 归零，下次从头播。
      */
@@ -118,7 +157,6 @@ final class PlayHistory {
         }
         boolean tail = dur > 0 && pos >= dur - DONE_TAIL_MS;
         if (it == null) {
-            if (pos < MIN_KEEP_MS && !tail) return;   // 刚点开就走，不记
             it = new Item();
             it.path = path;
         }
@@ -131,12 +169,10 @@ final class PlayHistory {
         if (tail) {
             it.pos = 0;
             it.done = true;
-        } else if (pos >= MIN_KEEP_MS) {
+        } else if (pos > it.pos || it.done) {
             // 只在往前推进时更新，避免暂停后补存的旧值把进度拉回去
-            if (pos > it.pos || it.done) {
-                it.pos = pos;
-                it.done = false;
-            }
+            it.pos = pos;
+            it.done = false;
         }
         it.ts = System.currentTimeMillis();
         list.add(0, it);   // 最近的排最前
